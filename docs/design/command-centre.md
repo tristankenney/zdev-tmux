@@ -508,6 +508,60 @@ Cmds for I/O, alt-screen, bubblezone — plus a list-with-delegate body. They
 differ in entry state and keymap only. The Round itself retrofits onto the
 skeleton later: four popups, one codebase, one visual voice.
 
+### The day view (2026-12-16 — operator-approved amendment)
+
+The operator un-parked the centre with a narrower ask than phase 5: a
+popup that answers "where should I focus, and what's left in the day",
+because jumping between initiatives at random was the failure being felt.
+This is **not phase 5 as drawn** — no three registers, no fits verdicts,
+no pressure bars. It is a read-only day view, and phase 5 stays parked
+behind it.
+
+**Shape.** `M-c` opens `zdev-centre`, one bubbletea popup on the shared
+skeleton with three panels joined by lipgloss (not nested tmux: two
+servers fight over the prefix, and jumping out means calling the outer
+server):
+
+1. **Day** — the rest of today's `Commitments` and `FreeUntil`, read from
+   the snapshot. Source: the existing ICS probe (`ZDEV_CALENDAR_ICS`, an
+   Outlook-published calendar). No new source work.
+2. **Initiatives by tier** — every initiative grouped under its tier,
+   with its `**Next:**` line, beads labelled `today`, and the bd ready
+   count, all from `zdev initiatives --json`.
+3. **Sessions** — the live session rows under each initiative, with
+   their attention state from the snapshot. Enter on a session switches
+   to it; Enter on an initiative with no live session opens its home.
+
+**Where the data lives** — disk and upstream tools, never zdev state:
+
+- **Tier**: a `**Tier:**` line in `INITIATIVE.md` — `drive`, `advance`,
+  `keep-moving`, `wind-down`; open string, unknown values render as
+  untiered. Changing focus is a one-line edit the journal versions. The
+  digest grows an additive `tier` field (no version bump).
+- **Next move**: a `**Next:**` line in `INITIATIVE.md`; additive `next`
+  digest field.
+- **Today**: the bd label `today` on beads; additive `work.today` field.
+- `/plan` and the desk session write Next and `today`. zdev only reads —
+  the "no planning in zdev" refusal stands.
+
+**Beads to sessions.** bd claims carry the operator's name, not a
+session, and claims go stale (most of one initiative's in-progress set was months
+old when checked), so claims are not shown as "held". The one honest
+join is the `stream:<name>` label: such a bead belongs to the session row
+`<initiative>/<name>`. Everything else attaches to the initiative.
+
+**Sidebar re-audit.** The day view carries the fleet tally in its title,
+so the footer tally (`ZDEV_SIDEBAR_FOOTER`) is the surface it should
+replace: after a week of dogfood, set it `off`. If the operator still
+reads the footer, the popup duplicated rather than replaced — say so and
+keep the footer.
+
+**Kill.** If after two weeks the popup is opened less than daily, or
+focus still drifts across initiatives with it open, the problem is not
+visibility — stop and delete it rather than growing it into phase 5. The
+global kill criterion and the no-capacity-nudges rule apply unchanged:
+the popup is pull-only and never opens itself.
+
 ## Built from stock parts
 
 | part | used for | status |
