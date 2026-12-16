@@ -32,6 +32,13 @@ a consumer, depend on this document, not on the current implementation.
 - **Empty is an answer.** A workspace with no initiatives yields
   `"initiatives": []` and exit 0.
 
+## `--no-members`
+
+`zdev initiatives --json --no-members` returns the same shape with every
+`members` array empty and no git subprocess run. Per-clone git state is most
+of the digest's cost, so a consumer that needs only metadata and work counts
+(the M-c day view) should pass it.
+
 ## Discovery
 
 An initiative is a directory **directly under the workspace root**

@@ -521,3 +521,29 @@ func TestCollectOneStreams(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectDigest_SkipMembers(t *testing.T) {
+	ws := fixtureWorkspace(t)
+	gitCalls := 0
+	r := &initiativesRunner{
+		workspace:   ws,
+		skipMembers: true,
+		runGit:      func(dir string, args ...string) (string, error) { gitCalls++; return "", nil },
+		runBd:       func(dir, beadsDir string, args ...string) ([]byte, error) { return nil, fmt.Errorf("bd missing") },
+	}
+	d, err := r.collect(42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gitCalls != 0 {
+		t.Errorf("git called %d times; --no-members must not touch member clones", gitCalls)
+	}
+	for _, in := range d.Initiatives {
+		if in.Members == nil || len(in.Members) != 0 {
+			t.Errorf("%s members = %v; want [] (never null)", in.Name, in.Members)
+		}
+	}
+	if len(d.Initiatives) < 2 || d.Initiatives[1].Tier == nil {
+		t.Errorf("metadata should still be parsed: %+v", d.Initiatives)
+	}
+}

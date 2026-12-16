@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -273,6 +274,10 @@ type initiativesRunner struct {
 	workspace string
 	runGit    func(dir string, args ...string) (string, error)
 	runBd     func(dir, beadsDir string, args ...string) ([]byte, error)
+	// skipMembers leaves members empty: per-clone git state is most of the
+	// digest's cost, and a consumer that only needs metadata and work
+	// counts (the day view) should not pay for it.
+	skipMembers bool
 }
 
 // newInitiativesRunner resolves the workspace exactly like bin/zdev and
@@ -306,6 +311,7 @@ func (r *initiativesRunner) collect(now int64) (*initiativesDigest, error) {
 		Workspace:   r.workspace,
 		Initiatives: []initiativeDigest{},
 	}
+	var names []string
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
@@ -320,8 +326,21 @@ func (r *initiativesRunner) collect(now int64) (*initiativesDigest, error) {
 		if fi, err := os.Stat(filepath.Join(dir, "INITIATIVE.md")); err != nil || fi.IsDir() {
 			continue
 		}
-		digest.Initiatives = append(digest.Initiatives, r.collectOne(e.Name(), dir))
+		names = append(names, e.Name())
 	}
+	// Each initiative's subprocesses (git per clone, bd) are independent,
+	// so collect them concurrently; results keep directory-listing order.
+	results := make([]initiativeDigest, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = r.collectOne(name, filepath.Join(r.workspace, name))
+		}()
+	}
+	wg.Wait()
+	digest.Initiatives = append(digest.Initiatives, results...)
 	return digest, nil
 }
 
@@ -352,7 +371,7 @@ func (r *initiativesRunner) collectOne(name, dir string) initiativeDigest {
 
 	// Members: non-hidden child dirs containing .git (file or dir — clones
 	// or worktrees), the same rule discovery uses for initiative-member rows.
-	if entries, err := os.ReadDir(dir); err == nil {
+	if entries, err := os.ReadDir(dir); err == nil && !r.skipMembers {
 		for _, e := range entries {
 			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 				continue
