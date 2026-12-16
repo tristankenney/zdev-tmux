@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -40,6 +41,10 @@ func run() int {
 	}
 
 	model := newCentreModel(ctx, socketPath, snap)
+	if dir, err := os.UserCacheDir(); err == nil {
+		model.cachePath = filepath.Join(dir, "zdev", "centre-digest.json")
+		model.restoreDigest()
+	}
 	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithContext(ctx))
 	// A popup torn down by tmux mid-session (a jump's switch-client, a
 	// detach) is "the popup closed", not a failure.

@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -50,8 +53,12 @@ type centreModel struct {
 	snap   *proto.Snapshot
 	dig    *dayview.Digest
 	digErr error
-	rows   []dayview.Row
-	cursor int
+	// cachePath holds the last digest so the popup opens with it instead
+	// of a blank focus panel; the digest takes ~2s to collect. Empty
+	// disables the cache.
+	cachePath string
+	rows      []dayview.Row
+	cursor    int
 
 	width, height int
 
@@ -144,6 +151,7 @@ func (m *centreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.dig, m.digErr = msg.d, nil
 			m.recompute()
+			m.saveDigest()
 		}
 		return m, m.tickFn(digestPollInterval, digestTickMsg{})
 	}
@@ -221,5 +229,36 @@ func (m *centreModel) jumpCmd(t jumpTarget) tea.Cmd {
 	return func() tea.Msg {
 		_ = fn(t)
 		return tea.QuitMsg{}
+	}
+}
+
+func (m *centreModel) restoreDigest() {
+	if m.cachePath == "" {
+		return
+	}
+	b, err := os.ReadFile(m.cachePath)
+	if err != nil {
+		return
+	}
+	if d, err := dayview.ParseDigest(b); err == nil {
+		m.dig = d
+		m.recompute()
+	}
+}
+
+func (m *centreModel) saveDigest() {
+	if m.cachePath == "" || m.dig == nil {
+		return
+	}
+	b, err := json.Marshal(m.dig)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(m.cachePath), 0o755); err != nil {
+		return
+	}
+	tmp := m.cachePath + ".tmp"
+	if os.WriteFile(tmp, b, 0o644) == nil {
+		_ = os.Rename(tmp, m.cachePath)
 	}
 }

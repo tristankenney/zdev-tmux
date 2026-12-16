@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -184,3 +185,20 @@ func TestView_WideScreenCapsAndCentres(t *testing.T) {
 var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }
+
+func TestDigestCache_OpensWithLastDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "centre-digest.json")
+	first, _ := testModel(t)
+	first.cachePath = path
+	first.Update(digestMsg{d: fixtureDigest()})
+
+	second := newCentreModel(context.Background(), "", fixtureSnap())
+	second.cachePath = path
+	second.restoreDigest()
+	if len(second.rows) == 0 {
+		t.Fatal("restored model has no rows; the cached digest was not used")
+	}
+	if !reflect.DeepEqual(first.rows, second.rows) {
+		t.Errorf("rows differ after restore:\n got %+v\nwant %+v", second.rows, first.rows)
+	}
+}
