@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/tristankenney/zdev/zdevd/internal/dayview"
 	"github.com/tristankenney/zdev/zdevd/internal/proto"
+	"github.com/tristankenney/zdev/zdevd/internal/render"
 )
 
 func strp(s string) *string { return &s }
@@ -158,3 +160,27 @@ func TestScrollTo_KeepsHeaderAndTarget(t *testing.T) {
 		t.Errorf("target line %q not visible in %v", lines[18], got)
 	}
 }
+
+func TestView_WideScreenCapsAndCentres(t *testing.T) {
+	m, _ := testModel(t)
+	m.width, m.height = 324, 40
+	lines := strings.Split(m.View(), "\n")
+	block := dayColWidth + focusMaxWidth + sessionColWidth + 2*len(colGap)
+	wantIndent := (324 - block) / 2
+	for _, l := range lines {
+		plain := stripANSI(l)
+		if plain == "" {
+			continue
+		}
+		if got := len(plain) - len(strings.TrimLeft(plain, " ")); got < wantIndent {
+			t.Fatalf("line indented %d, want >= %d: %q", got, wantIndent, plain)
+		}
+		if w := render.CellWidth(l); w > wantIndent+block {
+			t.Fatalf("line width %d exceeds centred block end %d: %q", w, wantIndent+block, plain)
+		}
+	}
+}
+
+var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }

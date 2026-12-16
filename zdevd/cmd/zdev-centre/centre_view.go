@@ -17,6 +17,7 @@ const (
 	dayColWidth     = 28
 	sessionColWidth = 38
 	colGap          = "  "
+	focusMaxWidth   = 60
 	todayPerRow     = 3
 )
 
@@ -30,6 +31,9 @@ func (m *centreModel) View() string {
 	if focusWidth < 30 {
 		focusWidth = 30
 	}
+	if focusWidth > focusMaxWidth {
+		focusWidth = focusMaxWidth
+	}
 
 	day := dayPanel(m.snap, now, dayColWidth)
 	focus := m.focusPanel(focusWidth, bodyHeight)
@@ -42,7 +46,24 @@ func (m *centreModel) View() string {
 		column{day, dayColWidth}, column{focus, focusWidth}, column{sessions, sessionColWidth}))
 	b.WriteString("\n")
 	b.WriteString(render.Dim + footer(m.keys) + render.Reset)
-	return b.String()
+	blockWidth := dayColWidth + focusWidth + sessionColWidth + 2*len(colGap)
+	return indentBlock(b.String(), (m.width-blockWidth)/2)
+}
+
+// indentBlock centres the fixed-width layout on wide screens, so the
+// selected initiative and its sessions stay within one eye span.
+func indentBlock(s string, n int) string {
+	if n <= 0 {
+		return s
+	}
+	pad := strings.Repeat(" ", n)
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = pad + l
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func titleLine(snap *proto.Snapshot, now int64) string {
