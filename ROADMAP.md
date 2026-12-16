@@ -686,6 +686,17 @@ introduces. The code-fix blockers landed as four file-disjoint worktrees:
   applies whenever this resumes: if the operator stops trusting deferral
   and resumes checking, the design has failed regardless of what shipped.
 
+  **Partially un-parked 2026-12-16 — the day view.** The operator asked
+  for a popup showing calendar, tasks and connected sessions, to stop
+  jumping between initiatives at random. Built as a read-only day view on
+  `M-c` (design: command-centre.md, "The day view"), not phase 5: no
+  registers, no fits verdicts. Tier, Next and `today` live on disk
+  (`INITIATIVE.md`, bd labels), written by `/plan` and the desk session;
+  zdev only reads. Calendar comes from the existing ICS probe. Phase 4 and
+  the rest of phase 5 stay parked. Replaces: the footer tally, after a
+  week of dogfood. Kill: opened less than daily after two weeks, or focus
+  still drifts with it open — delete it rather than grow it.
+
 ---
 
 ## DIRECTION — the federated agent operations plane *(north star, 2026-06-25)*
