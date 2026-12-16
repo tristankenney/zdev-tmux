@@ -117,6 +117,8 @@ printf '  %sM-.%s park a thought — one line, gone, guaranteed a hearing later\
 printf '  %sM-,%s anchor by hand — one line, sets what you'\''re on (%s▶ now%s)\n' "$CYAN" "$RESET" "$CYAN" "$RESET"
 printf '  %sM-;%s boundary — the held set'\''s hearing: enter picks, %sd%s defers,\n' "$CYAN" "$RESET" "$CYAN" "$RESET"
 printf '       %sD%s drops, %sq%s/esc leaves it all for next time\n' "$CYAN" "$RESET" "$CYAN" "$RESET"
+printf '  %sM-c%s day view — today'\''s calendar, initiatives by tier, their\n' "$CYAN" "$RESET"
+printf '       sessions: enter goes to the initiative, %s1-9%s to a session\n' "$CYAN" "$RESET"
 printf '  %sopt-in%s: unanchored zdev behaves exactly as it does today — the\n' "$DIM" "$RESET"
 printf '  loop only engages once something is anchored\n'
 
