@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -181,7 +182,7 @@ func fixtureWorkspace(t *testing.T) string {
 	// Rich initiative.
 	rich := mk("marketplace")
 	write(filepath.Join(rich, "INITIATIVE.md"),
-		"# marketplace\n\n**Intent:** Ship the MVP —\nthe wrapped tail.\n**Started:** 2026-07-30\n**Tracker:** TBD\n\n"+
+		"# marketplace\n\n**Intent:** Ship the MVP —\nthe wrapped tail.\n**Started:** 2026-07-30\n**Tracker:** TBD\n**Tier:** drive\n**Next:** land the filters PR\n\n"+
 			"## Decisions\n\n- 2026-07-30 — first\n- 2026-08-01 — second\n  with continuation\n- 2026-08-02 — third\n"+
 			"- 2026-08-03 — fourth\n- 2026-08-03 — fifth\n- 2026-08-04 — sixth\n\n"+
 			"## Outcome\n<!-- filled at wind-down -->\n")
@@ -224,9 +225,12 @@ func TestCollectDigest(t *testing.T) {
 			}
 			return "", fmt.Errorf("unexpected git %v", args)
 		},
-		runBd: func(dir, beadsDir string) ([]byte, error) {
+		runBd: func(dir, beadsDir string, args ...string) ([]byte, error) {
 			if filepath.Base(beadsDir) != ".beads" || filepath.Dir(beadsDir) != dir {
 				t.Errorf("bd seam: dir=%q beadsDir=%q", dir, beadsDir)
+			}
+			if args[0] == "list" {
+				return []byte(`[{"id":"m-1","title":"Ship filters","status":"open","labels":["today","stream:search"]},{"id":"m-2","title":"Reply to Dee","status":"in_progress","labels":["today"]}]`), nil
 			}
 			return []byte(`{"schema_version":1,"summary":{"open_issues":88,"ready_issues":52,"in_progress_issues":1,"blocked_issues":36}}`), nil
 		},
@@ -280,8 +284,15 @@ func TestCollectDigest(t *testing.T) {
 		t.Errorf("pay-ops = %+v; want clean with null unpushed (no upstream)", ops)
 	}
 
-	if rich.Work == nil || *rich.Work != (workDigest{Tool: "bd", Open: 88, Ready: 52, InProgress: 1, Blocked: 36}) {
+	want := workDigest{Tool: "bd", Open: 88, Ready: 52, InProgress: 1, Blocked: 36, Today: []todayBead{
+		{ID: "m-1", Title: "Ship filters", Status: "open", Stream: "search"},
+		{ID: "m-2", Title: "Reply to Dee", Status: "in_progress"},
+	}}
+	if rich.Work == nil || !reflect.DeepEqual(*rich.Work, want) {
 		t.Errorf("work = %+v", rich.Work)
+	}
+	if rich.Tier == nil || *rich.Tier != "drive" || rich.Next == nil || *rich.Next != "land the filters PR" {
+		t.Errorf("tier/next = %v / %v", rich.Tier, rich.Next)
 	}
 	if len(rich.Notes) != 2 || rich.Notes[0] != "BREAKDOWN.md" || rich.Notes[1] != "IDEAS.md" {
 		t.Errorf("notes = %v", rich.Notes)
@@ -296,7 +307,7 @@ func TestCollectDigest_JSONContract(t *testing.T) {
 	r := &initiativesRunner{
 		workspace: ws,
 		runGit:    func(dir string, args ...string) (string, error) { return "", fmt.Errorf("fake .git") },
-		runBd:     func(dir, beadsDir string) ([]byte, error) { return nil, fmt.Errorf("bd missing") },
+		runBd:     func(dir, beadsDir string, args ...string) ([]byte, error) { return nil, fmt.Errorf("bd missing") },
 	}
 	d, err := r.collect(42)
 	if err != nil {
@@ -317,7 +328,7 @@ func TestCollectDigest_JSONContract(t *testing.T) {
 	}
 	inits := raw["initiatives"].([]any)
 	entry := inits[1].(map[string]any) // marketplace
-	for _, k := range []string{"name", "path", "intent", "started", "tracker", "outcome",
+	for _, k := range []string{"name", "path", "intent", "started", "tracker", "tier", "next", "outcome",
 		"decisions", "members", "work", "notes"} {
 		if _, ok := entry[k]; !ok {
 			t.Errorf("initiative key %q missing", k)
@@ -343,6 +354,9 @@ func TestCollectDigest_JSONContract(t *testing.T) {
 	}
 	// Bare initiative: members/notes/latest are [], never null.
 	bare := inits[0].(map[string]any)
+	if bare["tier"] != nil || bare["next"] != nil {
+		t.Errorf("tier/next = %v / %v; want null when the lines are absent", bare["tier"], bare["next"])
+	}
 	if bare["members"] == nil || bare["notes"] == nil {
 		t.Errorf("bare arrays must be [] not null: %v", bare)
 	}
@@ -505,5 +519,31 @@ func TestCollectOneStreams(t *testing.T) {
 		if got[k] != v {
 			t.Errorf("%s: stream = %q, want %q", k, got[k], v)
 		}
+	}
+}
+
+func TestCollectDigest_SkipMembers(t *testing.T) {
+	ws := fixtureWorkspace(t)
+	gitCalls := 0
+	r := &initiativesRunner{
+		workspace:   ws,
+		skipMembers: true,
+		runGit:      func(dir string, args ...string) (string, error) { gitCalls++; return "", nil },
+		runBd:       func(dir, beadsDir string, args ...string) ([]byte, error) { return nil, fmt.Errorf("bd missing") },
+	}
+	d, err := r.collect(42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gitCalls != 0 {
+		t.Errorf("git called %d times; --no-members must not touch member clones", gitCalls)
+	}
+	for _, in := range d.Initiatives {
+		if in.Members == nil || len(in.Members) != 0 {
+			t.Errorf("%s members = %v; want [] (never null)", in.Name, in.Members)
+		}
+	}
+	if len(d.Initiatives) < 2 || d.Initiatives[1].Tier == nil {
+		t.Errorf("metadata should still be parsed: %+v", d.Initiatives)
 	}
 }

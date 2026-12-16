@@ -26,6 +26,7 @@
 //	zdev-show pressure --json  # structured pressure register
 //	zdev-show initiatives      # per-initiative digest, human-readable
 //	zdev-show initiatives --json  # versioned machine contract (docs/initiatives-digest.md)
+//	zdev-show initiatives --json --no-members  # same, without per-clone git state (fast)
 //
 // zdev-show dials the daemon's unix socket, reads one snapshot, and exits.
 // It never subscribes to the stream — the connection is closed immediately
@@ -114,12 +115,22 @@ func run() int {
 	// zdevd's own workspace resolution.
 	if len(os.Args) >= 2 && os.Args[1] == "initiatives" {
 		config.ApplyUserEnv()
-		digest, err := newInitiativesRunner().collect(time.Now().Unix())
+		runner := newInitiativesRunner()
+		asJSON := false
+		for _, arg := range os.Args[2:] {
+			switch arg {
+			case "--json":
+				asJSON = true
+			case "--no-members":
+				runner.skipMembers = true
+			}
+		}
+		digest, err := runner.collect(time.Now().Unix())
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "zdev-show: %v\n", err)
 			return 1
 		}
-		if len(os.Args) >= 3 && os.Args[2] == "--json" {
+		if asJSON {
 			out, err := formatInitiativesJSON(digest)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "zdev-show: %v\n", err)
