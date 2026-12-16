@@ -81,7 +81,7 @@ func newCentreModel(ctx context.Context, socketPath string, snap *proto.Snapshot
 		digestFn: func(ctx context.Context) (*dayview.Digest, error) {
 			dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			out, err := exec.CommandContext(dctx, "zdev-show", "initiatives", "--json").Output()
+			out, err := exec.CommandContext(dctx, "zdev-show", "initiatives", "--json", "--no-members").Output()
 			if err != nil {
 				return nil, err
 			}
