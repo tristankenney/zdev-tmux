@@ -98,6 +98,8 @@ absent — "not filled in yet" is data, not an error.
 | `intent` | string \| null | Text of the `**Intent:**` line, prefix stripped. The value may wrap over multiple lines in the file (until the next bold field or a blank line); wrapped lines are joined with single spaces. |
 | `started` | string \| null | Text of the `**Started:**` line, verbatim (usually `YYYY-MM-DD`, but not validated). |
 | `tracker` | string \| null | Text of the `**Tracker:**` line, verbatim. |
+| `tier` | string \| null | Text of the `**Tier:**` line — the operator's focus tier (`drive`, `advance`, `keep-moving`, `wind-down` by convention; an open string, so consumers treat unknown values as untiered). Additive. |
+| `next` | string \| null | Text of the `**Next:**` line — the initiative's next move, written by `/plan` or the desk session. Additive. |
 | `outcome` | string \| null | Content under `## Outcome` with HTML comments stripped. `null` while only the template's `<!-- … -->` placeholder (or nothing) is there — i.e. `outcome != null` means the initiative has been (or is being) wound down. |
 | `decisions` | object | See below. |
 | `members` | array | See below; `[]` when the initiative has no clones. |
@@ -141,6 +143,7 @@ the initiative directory as cwd.
 | `ready` | int | `summary.ready_issues` (unblocked, claimable). |
 | `inProgress` | int | `summary.in_progress_issues`. |
 | `blocked` | int | `summary.blocked_issues`. |
+| `today` | array \| null | Open beads labelled `today` (`bd list --label today`): `{id, title, status, stream?}`. `stream` is the `<name>` of a `stream:<name>` label. `[]` when none are labelled; `null` when the label query failed. Additive. |
 
 bd is an **optional dependency**: its absence or failure yields
 `"work": null`, never a digest error. Consumers must treat `null` as "no

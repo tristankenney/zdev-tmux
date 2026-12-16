@@ -56,6 +56,8 @@ type initiativeDigest struct {
 	Intent    *string         `json:"intent"`
 	Started   *string         `json:"started"`
 	Tracker   *string         `json:"tracker"`
+	Tier      *string         `json:"tier"`
+	Next      *string         `json:"next"`
 	Outcome   *string         `json:"outcome"`
 	Decisions decisionsDigest `json:"decisions"`
 	Members   []memberDigest  `json:"members"`
@@ -104,6 +106,20 @@ type workDigest struct {
 	Ready      int    `json:"ready"`
 	InProgress int    `json:"inProgress"`
 	Blocked    int    `json:"blocked"`
+	// Today is the open beads labelled "today" — the operator's (or
+	// /plan's) pick for the day. nil when the label query failed, so a
+	// consumer can tell "none picked" ([]) from "unknown" (absent).
+	Today []todayBead `json:"today"`
+}
+
+// todayBead is one bead labelled "today". Stream is the <name> of a
+// stream:<name> label — the only join from a bead to a session row, since
+// bd claims carry a person, not a session.
+type todayBead struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+	Stream string `json:"stream,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -115,6 +131,8 @@ type initiativeDoc struct {
 	Intent    *string
 	Started   *string
 	Tracker   *string
+	Tier      *string
+	Next      *string
 	Outcome   *string
 	Decisions []decision
 }
@@ -169,6 +187,8 @@ func parseInitiativeMD(b []byte) initiativeDoc {
 	doc.Intent = fields["intent"]
 	doc.Started = fields["started"]
 	doc.Tracker = fields["tracker"]
+	doc.Tier = fields["tier"]
+	doc.Next = fields["next"]
 
 	// Pass 2: sections. Decisions are dated bullets (continuation lines —
 	// anything indented and non-blank, including nested sub-bullets — join
@@ -252,7 +272,7 @@ func latestDecisions(all []decision, max int) []decision {
 type initiativesRunner struct {
 	workspace string
 	runGit    func(dir string, args ...string) (string, error)
-	runBd     func(dir, beadsDir string) ([]byte, error)
+	runBd     func(dir, beadsDir string, args ...string) ([]byte, error)
 }
 
 // newInitiativesRunner resolves the workspace exactly like bin/zdev and
@@ -319,6 +339,8 @@ func (r *initiativesRunner) collectOne(name, dir string) initiativeDigest {
 		init.Intent = doc.Intent
 		init.Started = doc.Started
 		init.Tracker = doc.Tracker
+		init.Tier = doc.Tier
+		init.Next = doc.Next
 		init.Outcome = doc.Outcome
 		init.Decisions = decisionsDigest{
 			Count:  len(doc.Decisions),
@@ -369,8 +391,14 @@ func (r *initiativesRunner) collectOne(name, dir string) initiativeDigest {
 	// Work: optional bd. Missing binary, missing .beads, or any bd failure
 	// ⇒ work is null — the digest must not fail because a tracker is absent.
 	if fi, err := os.Stat(filepath.Join(dir, ".beads")); err == nil && fi.IsDir() {
-		if out, err := r.runBd(dir, filepath.Join(dir, ".beads")); err == nil {
+		beadsDir := filepath.Join(dir, ".beads")
+		if out, err := r.runBd(dir, beadsDir, "stats", "--json"); err == nil {
 			init.Work = parseBdStats(out)
+		}
+		if init.Work != nil {
+			if out, err := r.runBd(dir, beadsDir, "list", "--label", "today", "--json"); err == nil {
+				init.Work.Today = parseTodayBeads(out)
+			}
 		}
 	}
 
@@ -449,6 +477,32 @@ func parseBdStats(out []byte) *workDigest {
 	}
 }
 
+// parseTodayBeads maps `bd list --label today --json`. bd's default list
+// already excludes closed beads. Unparsable output ⇒ nil (today absent).
+func parseTodayBeads(out []byte) []todayBead {
+	var rows []struct {
+		ID     string   `json:"id"`
+		Title  string   `json:"title"`
+		Status string   `json:"status"`
+		Labels []string `json:"labels"`
+	}
+	if err := json.Unmarshal(out, &rows); err != nil {
+		return nil
+	}
+	beads := make([]todayBead, 0, len(rows))
+	for _, row := range rows {
+		b := todayBead{ID: row.ID, Title: row.Title, Status: row.Status}
+		for _, l := range row.Labels {
+			if name, ok := strings.CutPrefix(l, "stream:"); ok && name != "" {
+				b.Stream = name
+				break
+			}
+		}
+		beads = append(beads, b)
+	}
+	return beads
+}
+
 func defaultRunGit(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), initiativeGitTimeout)
 	defer cancel()
@@ -458,13 +512,13 @@ func defaultRunGit(dir string, args ...string) (string, error) {
 	return string(out), err
 }
 
-func defaultRunBd(dir, beadsDir string) ([]byte, error) {
+func defaultRunBd(dir, beadsDir string, args ...string) ([]byte, error) {
 	if _, err := exec.LookPath("bd"); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), initiativeGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bd", "stats", "--json")
+	cmd := exec.CommandContext(ctx, "bd", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "BEADS_DIR="+beadsDir)
 	return cmd.Output()
@@ -491,7 +545,11 @@ func formatInitiatives(d *initiativesDigest, now int64) string {
 	}
 	var b strings.Builder
 	for _, init := range d.Initiatives {
-		fmt.Fprintf(&b, "%s─── %s ──%s\n", dim, init.Name, reset)
+		header := init.Name
+		if init.Tier != nil && *init.Tier != "" {
+			header += " · " + *init.Tier
+		}
+		fmt.Fprintf(&b, "%s─── %s ──%s\n", dim, header, reset)
 		if init.Intent != nil {
 			fmt.Fprintf(&b, "  %s\n", truncateRunes(*init.Intent, 76))
 		}
