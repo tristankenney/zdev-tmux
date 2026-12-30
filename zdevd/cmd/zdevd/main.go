@@ -392,8 +392,8 @@ func run() error {
 	// 260512-cfg: also caches name → GitHub owner/repo by reading sl/git remotes.
 	lister := projects.NewLister(submitEvent, workspaceDir)
 	if err := lister.Refresh(ctx); err != nil {
-		slog.Warn("initial project list refresh failed", "err", err)
-		// Continue — fsnotify watcher will retry on workspace changes.
+		slog.Warn("initial project list refresh failed; retrying in the background", "err", err)
+		go lister.RefreshUntilOK(ctx, 2*time.Second, time.Minute)
 	}
 
 	// Concrete probes.

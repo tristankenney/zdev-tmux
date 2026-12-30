@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tristankenney/zdev/zdevd/internal/tmuxctl"
 )
@@ -195,5 +197,52 @@ func TestLister_RefreshError(t *testing.T) {
 	}
 	if names := l.Names(); len(names) != 0 {
 		t.Errorf("on error, Names() = %v; want empty", names)
+	}
+}
+
+func TestLister_RefreshUntilOKRetriesAFailedList(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	l := NewLister(func(e tmuxctl.Event) {
+		mu.Lock()
+		got = e.(tmuxctl.ProjectListChanged).Names
+		mu.Unlock()
+	}, "")
+	calls := 0
+	l.SetExecFuncForTesting(func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		calls++
+		if calls < 3 {
+			return nil, errors.New("signal: killed")
+		}
+		return []byte("alpha\nbeta\n"), nil
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	l.RefreshUntilOK(ctx, time.Millisecond, 4*time.Millisecond)
+
+	if calls != 3 {
+		t.Errorf("list ran %d times; want 3 (two failures, then success)", calls)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !reflect.DeepEqual(got, []string{"alpha", "beta"}) {
+		t.Errorf("submitted %v; want [alpha beta]", got)
+	}
+}
+
+func TestLister_RefreshUntilOKStopsWithContext(t *testing.T) {
+	l := NewLister(func(tmuxctl.Event) {}, "")
+	l.SetExecFuncForTesting(func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return nil, errors.New("signal: killed")
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { l.RefreshUntilOK(ctx, time.Millisecond, 2*time.Millisecond); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("RefreshUntilOK kept retrying after its context ended")
 	}
 }
