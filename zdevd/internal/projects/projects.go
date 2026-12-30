@@ -22,10 +22,16 @@ import (
 	"github.com/tristankenney/zdev/zdevd/internal/tmuxctl"
 )
 
-// listerTimeout caps total wall-clock for the `zdev --list-projects`
-// shell-out. 5s is well over a healthy local invocation (< 1s) and
-// protects against a hung zdev process. Staff-review PR #2 — M1.
-const listerTimeout = 5 * time.Second
+// listTimeout caps the `zdev --list-projects` shell-out and resolveAllTimeout
+// the repo-resolution loop after it, each on its own budget. A healthy list
+// takes under a second, but on a saturated machine (load > 100 on 18 cores
+// was observed) bash alone can take several, and a 5s cap killed every
+// startup list: the sidebar fell back to flat session rows. Both stay
+// bounded so a hung zdev process still cannot stall the daemon.
+const (
+	listTimeout       = 30 * time.Second
+	resolveAllTimeout = 30 * time.Second
+)
 
 // Lister caches the canonical project list and refreshes it on demand.
 //
@@ -91,10 +97,9 @@ func augmentExecError(err error) error {
 // Errors are logged but do not abort the daemon — the cache retains its
 // previous value (if any).
 func (l *Lister) Refresh(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, listerTimeout)
-	defer cancel()
-
-	out, err := l.execFunc(ctx, "zdev", "--list-projects")
+	listCtx, cancelList := context.WithTimeout(ctx, listTimeout)
+	out, err := l.execFunc(listCtx, "zdev", "--list-projects")
+	cancelList()
 	if err != nil {
 		slog.Warn("zdev --list-projects failed", "err", err)
 		return fmt.Errorf("zdev --list-projects: %w", err)
@@ -112,6 +117,8 @@ func (l *Lister) Refresh(ctx context.Context) error {
 	// inside ResolveRepo bound total wall-time; we additionally cap the whole
 	// loop with the caller's ctx so a workspace full of broken repos can't
 	// stall the refresh forever.
+	ctx, cancel := context.WithTimeout(ctx, resolveAllTimeout)
+	defer cancel()
 	repos := make(map[string]string, len(names))
 	if l.workspace != "" {
 		for _, n := range names {
@@ -153,6 +160,26 @@ func (l *Lister) Refresh(ctx context.Context) error {
 	}
 	l.submit(tmuxctl.ProjectListChanged{Names: cp, Repos: reposCopy})
 	return nil
+}
+
+// RefreshUntilOK retries Refresh with doubling backoff, from initial up to
+// max, until one succeeds or ctx ends. The fsnotify watchers only refresh
+// on a workspace change, so without this a failed startup refresh leaves
+// the daemon with no project list until the operator happens to touch the
+// workspace.
+func (l *Lister) RefreshUntilOK(ctx context.Context, initial, max time.Duration) {
+	delay := initial
+	for {
+		if l.Refresh(ctx) == nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, max)
+	}
 }
 
 // Repo returns the resolved GitHub owner/repo for the named project. ok is
